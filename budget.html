@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Budget — Xpense</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<script src="js/data.js"></script>
+<script src="js/layout.js"></script>
+<script>
+renderLayout(`
+  <style>
+    .budget-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:1.25rem; }
+    .budget-card { background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.25rem;transition:border-color 0.2s; }
+    .budget-card:hover { border-color:var(--border2); }
+    .bc-head { display:flex;align-items:center;gap:10px;margin-bottom:1rem; }
+    .bc-dot { width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px; }
+    .bc-label { font-size:14px;font-weight:600;color:var(--text); }
+    .bc-sub { font-size:12px;color:var(--text3);margin-top:2px; }
+    .bc-nums { display:flex;justify-content:space-between;margin-bottom:8px;font-size:13px; }
+    .bc-spent { color:var(--text); }
+    .bc-budget { color:var(--text3); }
+    .bc-bar { height:8px;background:var(--surface);border-radius:99px;overflow:hidden; }
+    .bc-fill { height:100%;border-radius:99px;transition:width 0.5s ease; }
+    .bc-pct { font-size:11px;color:var(--text3);margin-top:5px;text-align:right; }
+    .bc-input-row { display:flex;gap:8px;margin-top:1rem; }
+    .bc-input-row input { flex:1;padding:8px 11px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:13px;outline:none; }
+    .bc-input-row input:focus { border-color:var(--accent); }
+    .bc-save { padding:8px 14px;border-radius:8px;background:var(--accent);color:#0a0a10;border:none;font-size:13px;font-weight:600;cursor:pointer;transition:opacity 0.2s; }
+    .bc-save:hover { opacity:0.85; }
+    .over { color:var(--red) !important; }
+    .status-dot { width:8px;height:8px;border-radius:50%;display:inline-block;margin-left:6px; }
+  </style>
+
+  <div class="stat-grid" id="b-stats" style="margin-bottom:1.5rem"></div>
+
+  <div class="panel" style="margin-bottom:1.25rem">
+    <div class="panel-head">
+      <div>
+        <div class="panel-title">Category Budgets</div>
+        <div class="panel-sub">Set monthly spending limits per category</div>
+      </div>
+    </div>
+    <div class="budget-grid" id="budget-grid"></div>
+  </div>
+`, 'Budget Planner', 'Set limits and track your spending targets');
+
+const ym = currentYM();
+
+function renderAll() {
+  const expenses = loadExpenses();
+  const budgets  = loadBudgets();
+  const thisMonth = expenses.filter(e=>e.date.startsWith(ym));
+  const catSpend  = {};
+  thisMonth.forEach(e=>{ catSpend[e.cat]=(catSpend[e.cat]||0)+e.amt; });
+  const totalBudget = Object.values(budgets).reduce((s,v)=>s+v,0);
+  const totalSpent  = Object.values(catSpend).reduce((s,v)=>s+v,0);
+
+  // Stats
+  document.getElementById('b-stats').innerHTML = `
+    <div class="stat-card green"><div class="s-label">Total Budget</div><div class="s-val">${totalBudget?formatINR(totalBudget):'—'}</div><div class="s-sub">${monthName(ym)}</div></div>
+    <div class="stat-card red"><div class="s-label">Total Spent</div><div class="s-val">${formatINR(totalSpent)}</div><div class="s-sub">this month</div></div>
+    <div class="stat-card blue"><div class="s-label">Remaining</div><div class="s-val">${totalBudget?formatINR(Math.max(0,totalBudget-totalSpent)):'—'}</div><div class="s-sub">${totalBudget&&totalSpent>totalBudget?'⚠️ Exceeded':''}</div></div>
+    <div class="stat-card purple"><div class="s-label">Used</div><div class="s-val">${totalBudget?Math.min(Math.round(totalSpent/totalBudget*100),999)+'%':'—'}</div><div class="s-sub">of total budget</div></div>
+  `;
+
+  // Budget cards
+  document.getElementById('budget-grid').innerHTML = Object.entries(CATEGORIES).map(([key,c])=>{
+    const budget  = budgets[key] || 0;
+    const spent   = catSpend[key] || 0;
+    const pct     = budget ? Math.min(Math.round(spent/budget*100), 100) : 0;
+    const over    = budget && spent > budget;
+    const barColor = over ? '#fc6060' : pct>75 ? '#f6993f' : c.color;
+    return `<div class="budget-card">
+      <div class="bc-head">
+        <div class="bc-dot" style="background:${c.bg}">${c.emoji}</div>
+        <div>
+          <div class="bc-label">${c.label}
+            <span class="status-dot" style="background:${over?'#fc6060':budget?'#68d391':'#5a5a70'}"></span>
+          </div>
+          <div class="bc-sub">${budget ? (over?'Over budget':'Within limit') : 'No limit set'}</div>
+        </div>
+      </div>
+      ${budget ? `
+        <div class="bc-nums">
+          <span class="bc-spent ${over?'over':''}">Spent: ${formatINR(spent)}</span>
+          <span class="bc-budget">Limit: ${formatINR(budget)}</span>
+        </div>
+        <div class="bc-bar"><div class="bc-fill" style="width:${pct}%;background:${barColor}"></div></div>
+        <div class="bc-pct ${over?'over':''}">${pct}% used${over?' — ₹'+Math.round(spent-budget)+' over!':''}</div>
+      ` : `<div style="font-size:13px;color:var(--text3);margin-bottom:8px">No budget set for this category.</div>`}
+      <div class="bc-input-row">
+        <input type="number" id="b_${key}" value="${budget||''}" placeholder="Set budget (₹)" min="0" step="100">
+        <button class="bc-save" onclick="saveBudget('${key}')">Save</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function saveBudget(key) {
+  const val = parseFloat(document.getElementById('b_'+key).value) || 0;
+  const budgets = loadBudgets();
+  if (val > 0) budgets[key] = val;
+  else delete budgets[key];
+  saveBudgets(budgets);
+  renderAll();
+}
+
+renderAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Add Expense — Xpense</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<script src="js/data.js"></script>
+<script src="js/layout.js"></script>
+<script>
+renderLayout(`
+  <style>
+    .cat-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:8px; }
+    .cat-btn { display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 10px;border-radius:var(--radius);border:1.5px solid var(--border);background:var(--surface2);cursor:pointer;transition:all 0.2s;font-family:'DM Sans',sans-serif;font-size:13px;color:var(--text2); }
+    .cat-btn .em { font-size:24px; }
+    .cat-btn:hover { border-color:var(--border2);color:var(--text); }
+    .cat-btn.selected { border-color:var(--accent);background:rgba(200,241,53,0.08);color:var(--accent); }
+    .success-toast { position:fixed;bottom:2rem;right:2rem;background:var(--surface);border:1px solid var(--accent);border-radius:var(--radius);padding:1rem 1.5rem;display:none;align-items:center;gap:10px;font-size:14px;z-index:999;box-shadow:var(--shadow); }
+    .success-toast.show { display:flex;animation:fadeUp 0.3s ease; }
+  </style>
+
+  <div style="max-width:580px;margin:0 auto;">
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">New Expense</div>
+          <div class="panel-sub">Fill in the details below</div>
+        </div>
+      </div>
+
+      <div class="form-group span2" style="margin-bottom:1rem">
+        <label>Description *</label>
+        <input id="desc" type="text" placeholder="What did you spend on?">
+      </div>
+
+      <div class="form-grid" style="margin-bottom:1rem">
+        <div class="form-group">
+          <label>Amount (₹) *</label>
+          <input id="amt" type="number" min="0" step="0.01" placeholder="0.00">
+        </div>
+        <div class="form-group">
+          <label>Date *</label>
+          <input id="date" type="date">
+        </div>
+      </div>
+
+      <div class="form-group" style="margin-bottom:1.25rem">
+        <label>Note (optional)</label>
+        <textarea id="note" placeholder="Any extra details…"></textarea>
+      </div>
+
+      <div class="form-group" style="margin-bottom:1.5rem">
+        <label>Category *</label>
+        <div class="cat-grid" id="cat-grid"></div>
+        <input type="hidden" id="cat" value="">
+      </div>
+
+      <div style="display:flex;gap:10px">
+        <button class="btn btn-primary btn-full" onclick="submitExpense()">✅ Save Expense</button>
+        <a href="expenses.html" class="btn btn-ghost">Cancel</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="success-toast" id="toast">
+    <span style="font-size:20px">🎉</span>
+    <div>Expense saved! <a href="expenses.html" style="color:var(--accent)">View all →</a></div>
+  </div>
+`, 'Add Expense', 'Record a new transaction');
+
+/* ── Category grid ── */
+document.getElementById('date').valueAsDate = new Date();
+
+const catGrid = document.getElementById('cat-grid');
+catGrid.innerHTML = Object.entries(CATEGORIES).map(([key, c]) =>
+  `<button class="cat-btn" data-cat="${key}" onclick="selectCat('${key}')">
+    <span class="em">${c.emoji}</span>${c.label}
+  </button>`
+).join('');
+
+function selectCat(key) {
+  document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('selected'));
+  document.querySelector(`[data-cat="${key}"]`).classList.add('selected');
+  document.getElementById('cat').value = key;
+}
+selectCat('food');
+
+function submitExpense() {
+  const desc = document.getElementById('desc').value.trim();
+  const amt  = parseFloat(document.getElementById('amt').value);
+  const date = document.getElementById('date').value;
+  const cat  = document.getElementById('cat').value;
+  const note = document.getElementById('note').value.trim();
+
+  if (!desc) { alert('Please enter a description.'); return; }
+  if (!amt || amt <= 0) { alert('Please enter a valid amount.'); return; }
+  if (!date) { alert('Please pick a date.'); return; }
+
+  const expenses = loadExpenses();
+  expenses.push({ id: Date.now(), desc, amt, date, cat, note });
+  saveExpenses(expenses);
+
+  document.getElementById('desc').value = '';
+  document.getElementById('amt').value  = '';
+  document.getElementById('note').value = '';
+  document.getElementById('date').valueAsDate = new Date();
+  selectCat('food');
+
+  const toast = document.getElementById('toast');
+  toast.classList.add('show');
+  setTimeout(() => toast.classList.remove('show'), 3500);
+}
+</script>
+</body>
+</html>

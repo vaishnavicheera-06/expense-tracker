@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — Xpense</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<script src="js/data.js"></script>
+<script src="js/layout.js"></script>
+<script>
+renderLayout(`
+  <div class="stat-grid" id="stats"></div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.25rem;" class="two-col">
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">Recent Expenses</div>
+          <div class="panel-sub">Last 5 transactions</div>
+        </div>
+        <a href="expenses.html" class="btn btn-ghost btn-sm">View all →</a>
+      </div>
+      <div id="recent-list"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">This Month by Category</div>
+          <div class="panel-sub" id="month-label"></div>
+        </div>
+      </div>
+      <div id="cat-bars"></div>
+    </div>
+
+  </div>
+
+  <div class="panel" style="margin-top:0">
+    <div class="panel-head">
+      <div>
+        <div class="panel-title">Monthly Trend</div>
+        <div class="panel-sub">Last 6 months spending</div>
+      </div>
+    </div>
+    <canvas id="trend-chart" height="90"></canvas>
+  </div>
+
+  <style>
+    @media(max-width:640px){ .two-col{ grid-template-columns:1fr !important; } }
+    .recent-item { display:flex; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid var(--border); }
+    .recent-item:last-child { border-bottom:none; }
+    .ri-dot { width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0; }
+    .ri-name { font-size:14px;font-weight:500; }
+    .ri-meta { font-size:12px;color:var(--text3);margin-top:2px; }
+    .ri-amt  { font-size:15px;font-weight:600;color:var(--red);margin-left:auto;white-space:nowrap; }
+    .bar-row { margin-bottom:14px; }
+    .bar-top { display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px; }
+    .bar-track { height:7px;background:var(--surface2);border-radius:99px;overflow:hidden; }
+    .bar-fill  { height:100%;border-radius:99px;transition:width 0.6s cubic-bezier(.4,0,.2,1); }
+    .empty-state { text-align:center;padding:2.5rem 1rem;color:var(--text3); }
+    .empty-state .big { font-size:42px;margin-bottom:10px; }
+    .empty-state p { font-size:14px;line-height:1.7; }
+  </style>
+`, 'Dashboard', 'Your financial overview');
+
+/* ── Data ── */
+const expenses = loadExpenses();
+const ym = currentYM();
+const thisMonth = expenses.filter(e => e.date.startsWith(ym));
+const total     = expenses.reduce((s,e)=>s+e.amt,0);
+const mTotal    = thisMonth.reduce((s,e)=>s+e.amt,0);
+const budgets   = loadBudgets();
+const mBudget   = Object.values(budgets).reduce((s,v)=>s+v,0);
+
+/* ── Stats ── */
+document.getElementById('stats').innerHTML = `
+  <div class="stat-card red">
+    <div class="s-label">Total Spent (All Time)</div>
+    <div class="s-val">${formatINR(total)}</div>
+    <div class="s-sub">${expenses.length} transactions</div>
+  </div>
+  <div class="stat-card green">
+    <div class="s-label">This Month</div>
+    <div class="s-val">${formatINR(mTotal)}</div>
+    <div class="s-sub">${monthName(ym)}</div>
+  </div>
+  <div class="stat-card blue">
+    <div class="s-label">Monthly Budget</div>
+    <div class="s-val">${mBudget ? formatINR(mBudget) : '—'}</div>
+    <div class="s-sub">${mBudget ? (mTotal<=mBudget ? '✅ On track' : '⚠️ Over budget') : 'No budget set'}</div>
+  </div>
+  <div class="stat-card purple">
+    <div class="s-label">Remaining Budget</div>
+    <div class="s-val">${mBudget ? formatINR(Math.max(0,mBudget-mTotal)) : '—'}</div>
+    <div class="s-sub">${mBudget ? Math.round(Math.max(0,(mBudget-mTotal)/mBudget*100))+'% left' : 'Set a budget'}</div>
+  </div>
+`;
+
+/* ── Recent ── */
+document.getElementById('month-label').textContent = monthName(ym);
+const recent = [...expenses].sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,5);
+document.getElementById('recent-list').innerHTML = recent.length
+  ? recent.map(e=>{
+      const c=CATEGORIES[e.cat]||CATEGORIES.other;
+      return `<div class="recent-item">
+        <div class="ri-dot" style="background:${c.bg}">${c.emoji}</div>
+        <div><div class="ri-name">${e.desc}</div><div class="ri-meta">${c.label} · ${formatDate(e.date)}</div></div>
+        <div class="ri-amt">${formatINR(e.amt)}</div>
+      </div>`;
+    }).join('')
+  : `<div class="empty-state"><div class="big">🪙</div><p>No expenses yet.<br><a href="add.html" style="color:var(--accent)">Add your first one →</a></p></div>`;
+
+/* ── Category bars ── */
+const catTotals={};
+thisMonth.forEach(e=>{ catTotals[e.cat]=(catTotals[e.cat]||0)+e.amt; });
+const sorted=Object.entries(catTotals).sort((a,b)=>b[1]-a[1]);
+const grand=mTotal||1;
+document.getElementById('cat-bars').innerHTML = sorted.length
+  ? sorted.map(([cat,amt])=>{
+      const c=CATEGORIES[cat]||CATEGORIES.other;
+      const pct=Math.round(amt/grand*100);
+      return `<div class="bar-row">
+        <div class="bar-top">
+          <span>${c.emoji} ${c.label}</span>
+          <span style="color:var(--text2)">${formatINR(amt)} <span style="color:var(--text3);font-size:11px">${pct}%</span></span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${c.color}"></div></div>
+      </div>`;
+    }).join('')
+  : `<div class="empty-state"><div class="big">📂</div><p>No data for this month yet.</p></div>`;
+
+/* ── Trend Chart (pure canvas, no library) ── */
+(function(){
+  const canvas=document.getElementById('trend-chart');
+  const ctx=canvas.getContext('2d');
+  const W=canvas.offsetWidth||600; const H=160;
+  canvas.width=W; canvas.height=H;
+
+  const months=[];
+  const now=new Date();
+  for(let i=5;i>=0;i--){
+    const d=new Date(now.getFullYear(),now.getMonth()-i,1);
+    const ym2=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+    const total2=expenses.filter(e=>e.date.startsWith(ym2)).reduce((s,e)=>s+e.amt,0);
+    months.push({ label:d.toLocaleDateString('en-IN',{month:'short'}), val:total2 });
+  }
+  const max=Math.max(...months.map(m=>m.val),1);
+  const pad={l:12,r:12,t:16,b:32};
+  const gW=W-pad.l-pad.r; const gH=H-pad.t-pad.b;
+  const pts=months.map((m,i)=>({ x: pad.l + (i/(months.length-1))*gW, y: pad.t + gH - (m.val/max)*gH }));
+
+  // grid lines
+  ctx.strokeStyle='rgba(255,255,255,0.05)';
+  ctx.lineWidth=1;
+  [0,0.25,0.5,0.75,1].forEach(r=>{ const y=pad.t+gH*(1-r); ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(pad.l+gW,y);ctx.stroke(); });
+
+  // gradient fill
+  const grad=ctx.createLinearGradient(0,pad.t,0,pad.t+gH);
+  grad.addColorStop(0,'rgba(200,241,53,0.25)');
+  grad.addColorStop(1,'rgba(200,241,53,0)');
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x,pad.t+gH);
+  pts.forEach(p=>ctx.lineTo(p.x,p.y));
+  ctx.lineTo(pts[pts.length-1].x,pad.t+gH);
+  ctx.closePath();
+  ctx.fillStyle=grad; ctx.fill();
+
+  // line
+  ctx.beginPath();
+  pts.forEach((p,i)=>i===0?ctx.moveTo(p.x,p.y):ctx.lineTo(p.x,p.y));
+  ctx.strokeStyle='#c8f135'; ctx.lineWidth=2.5; ctx.lineJoin='round'; ctx.stroke();
+
+  // dots + labels
+  pts.forEach((p,i)=>{
+    ctx.beginPath(); ctx.arc(p.x,p.y,4,0,Math.PI*2);
+    ctx.fillStyle='#c8f135'; ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,0.45)'; ctx.font='11px DM Sans,sans-serif'; ctx.textAlign='center';
+    ctx.fillText(months[i].label, p.x, H-8);
+    if(months[i].val>0){
+      ctx.fillStyle='rgba(255,255,255,0.7)'; ctx.font='10px DM Sans,sans-serif';
+      ctx.fillText('₹'+Math.round(months[i].val/1000)+'k', p.x, p.y-10);
+    }
+  });
+})();
+</script>
+</body>
+</html>
